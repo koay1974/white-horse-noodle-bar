@@ -182,3 +182,5 @@ body {
   .orders { grid-template-columns: 1fr; padding: 12px 12px 70px; }
   .dash-header { flex-wrap: wrap; }
 }
+#reservations .btn{border:1px solid #b8a69b;border-radius:9px;padding:10px 13px;margin-top:8px;font-weight:700;cursor:pointer;background:white;color:var(--ink)}
+#reservations [data-booking-status=confirmed]{background:#128c4a;color:white;border-color:#128c4a} #reservations [data-booking-status=declined]{color:#b71c1c}

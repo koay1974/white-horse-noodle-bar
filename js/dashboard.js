@@ -4,8 +4,6 @@
 
   var root = document.getElementById('root');
   var R = (window.RESTAURANT_DATA && RESTAURANT_DATA.restaurant) || {};
-  var gateKey = new URLSearchParams(location.search).get('k');
-  var KEY_OK = !!window.DASH_KEY && gateKey === window.DASH_KEY;
 
   var esc = function (s) {
     return String(s == null ? '' : s)
@@ -44,7 +42,7 @@
   function loginScreen() {
     show('<div class="gate"><div class="gate-card">'
       + '<h1>🥢 ' + esc(R.name || 'White Horse') + '</h1>'
-      + '<p>订单面板 · 请用店主 Google 账号登录<br><small>' + esc(R.email || 'noodlebar37@gmail.com') + '</small></p>'
+      + '<p>订单面板 · 请用店主 Google 账号登录<br><small>' + esc('Google administrator account / 店主 Google 账号') + '</small></p>'
       + '<button class="btn-google" id="loginBtn">'
       + '  <svg width="20" height="20" viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3l5.7-5.7C34.4 6.1 29.5 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.6-.4-3.9z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.9 1.2 8 3l5.7-5.7C34.4 6.1 29.5 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C36.5 40.2 46 34 46 24c0-1.3-.2-2.6-.4-3.9z"/></svg>'
       + '  Sign in with Google'
@@ -74,6 +72,7 @@
       + '<div class="stat"><b id="sLive">–</b><span>待处理新单</span></div>'
       + '</div>'
       + '<div class="orders" id="orders"><div class="empty">等待订单… 有新订单会响铃提示与高亮</div></div>'
+      + '<section style="padding:16px"><h2>订台管理 / Table reservations</h2><p>Confirm only after checking table availability. The customer account updates automatically.</p><div id="reservations" class="orders" aria-live="polite">Loading bookings…</div></section>'
       + '<div class="sound-toggle" id="soundToggle" style="display:none"></div>'
     );
 
@@ -94,6 +93,36 @@
     pane = firebaseApi.database().ref('orders');
     pane.orderByChild('ts').on('value', function (snap) {
       renderOrders(snap.val() || {});
+    }, function(err){var el=document.getElementById('orders');if(el)el.textContent='Access denied / 无管理员权限: '+err.message;});
+    var bookings=firebaseApi.database().ref('reservations');
+    bookings.orderByChild('ts').on('value',function(snap){renderBookings(bookings,snap.val()||{});},function(err){var el=document.getElementById('reservations');if(el)el.textContent='订台暂不可用 / Booking access unavailable: '+err.message;});
+
+  }
+
+  function renderBookings(bookings,obj){
+    var target=document.getElementById('reservations');if(!target)return;
+    var keys=Object.keys(obj).sort(function(a,b){return (obj[b].ts||0)-(obj[a].ts||0);});
+    target.innerHTML=keys.length?keys.map(function(k){
+      var b=obj[k],st=b.status==='confirmed'?'confirmed':b.status==='declined'?'declined':'pending';
+      var label=st==='confirmed'?'已确认 / Confirmed':st==='declined'?'已拒绝 / Declined':'待确认 / Pending';
+      return '<article style="background:white;color:#222;border:1px solid #ddd;border-radius:12px;padding:16px;margin-bottom:12px"><h3>'+esc(b.ref)+' — '+label+'</h3><p><strong>'+esc(b.date)+' '+esc(b.time)+' (UK) · '+esc(b.partySize)+' guests</strong></p><p>'+esc(b.name)+' · '+esc(b.phone)+'</p><p>'+esc(b.customerEmail)+'</p><p>'+esc(b.notes||'')+'</p>'+
+        (st==='pending'?'<button class="btn" data-booking-key="'+esc(k)+'" data-booking-status="confirmed">确认 / Confirm</button> <button class="btn" data-booking-key="'+esc(k)+'" data-booking-status="declined">拒绝 / Decline</button>':'<button class="btn" data-booking-reply="'+esc(k)+'">准备邮件 / Prepare email reply</button>')+'</article>';
+    }).join(''):'<p>No table reservations / 暂无订台</p>';
+    target.querySelectorAll('[data-booking-status]').forEach(function(btn){
+      btn.onclick=function(){
+        var k=btn.getAttribute('data-booking-key'), st=btn.getAttribute('data-booking-status');
+        if(!window.confirm(st==='confirmed'?'Confirm this table reservation? / 确认订台？':'Decline this table reservation? / 拒绝订台？'))return;
+        btn.disabled=true;
+        bookings.child(k).child('status').set(st).catch(function(e){btn.disabled=false;alert('Update failed / 更新失败: '+e.message);});
+      };
+    });
+    target.querySelectorAll('[data-booking-reply]').forEach(function(btn){
+      btn.onclick=function(){
+        var b=obj[btn.getAttribute('data-booking-reply')];if(!b)return;
+        var subject='White Horse & Noodle Bar — booking '+b.status+' '+b.ref;
+        var body='Dear '+b.name+',\n\nYour table booking for '+b.date+' at '+b.time+' (UK time), '+b.partySize+' guests, is '+b.status+'.\nReference: '+b.ref+'\n\nWhite Horse & Noodle Bar\nTel: '+R.phoneDisplay+'\n'+R.email;
+        window.location.href='mailto:'+encodeURIComponent(b.customerEmail)+'?subject='+encodeURIComponent(subject)+'&body='+encodeURIComponent(body);
+      };
     });
   }
 
@@ -106,7 +135,7 @@
       var o = obj[k];
       if (!o || !o.ref) return;
       list.push({ key: k, o: o });
-      if (o.ts >= dayStart) { todayCount++; todaySum += o.total || 0; }
+      if (o.ts >= dayStart && o.status !== 'rejected') { todayCount++; todaySum += o.total || 0; }
       if (k in seen && o.new) { o.new = false; } // server-side status flag stays new until done
     });
     list.sort(function (a, b) { return (b.o.ts || 0) - (a.o.ts || 0); });
@@ -171,7 +200,22 @@
     var cust = '<div class="cust"><b>取餐方式：</b>' + (o.type === 'delivery' ? '外送 Delivery' : '到店取 Collection') + '<br>'
       + '<b>姓名：</b>' + esc(c.name) + '<br>'
       + '<b>电话：</b>' + esc(c.phone) + '<br>';
-    if (o.type === 'delivery') cust += '<b>地址：</b>' + esc(c.address) + '<br>';
+    if (o.type === 'delivery') {
+      var dl = c.delivery || {};
+      cust += '<b>地址：</b>' + esc(c.address) + '<br>';
+      if (dl.zone || dl.postcode) {
+        cust += '<b>配送区：</b>' + esc(dl.zone && dl.zone.name || '—') +
+          (dl.zone ? ' · 配送费 ' + money(dl.zone.fee || 0) + (dl.zone.min ? ' · 最低消费 ' + money(dl.zone.min) : '') : '') + '<br>';
+      }
+      if (dl.lat != null && dl.lng != null) {
+        cust += '<b>地图定位：</b><a href="https://www.google.com/maps?q=' + dl.lat + ',' + dl.lng + '" target="_blank" rel="noopener">' +
+          Number(dl.lat).toFixed(5) + ', ' + Number(dl.lng).toFixed(5) + ' ↗</a>' +
+          (dl.verified === false ? ' <b>(未在地图上确认，请电话核对)</b>' : '') + '<br>';
+      } else if (dl.verified === false) {
+        cust += '<b>地图定位：</b>未确认（手动填写地址，请电话核对）<br>';
+      }
+      if (dl.distanceKm != null) cust += '<b>直线距离：</b>' + (Math.round(dl.distanceKm * 10) / 10) + ' km<br>';
+    }
     if (c.time) cust += '<b>时间：</b>' + esc(c.time) + '<br>';
     cust += '</div>';
 
@@ -188,7 +232,7 @@
     return '<div class="order-card' + (o.status === 'new' ? '' : '') + '" id="card-' + key + '">'
       + '<div class="order-head ' + esc(o.type || 'collection') + '">'
       + '<span class="ref">#' + esc(o.ref) + '</span>'
-      + '<span class="meta">' + fmtTime(o.ts || 0) + '<br>' + (o.type === 'delivery' ? '🚚 Delivery' : '🏪 Collection') + (o.status === 'new' ? '<br><b>NEW</b>' : '') + '</span>'
+      + '<span class="meta">' + fmtTime(o.ts || 0) + '<br>' + (o.type === 'delivery' ? '🚚 Delivery' : '🏪 Collection') + (o.status === 'new' ? '<br><b>NEW</b>' : o.status === 'rejected' ? '<br><b>REJECTED</b>' : '') + '</span>'
       + '</div>'
       + '<div class="order-body">'
       + '<div class="order-items">' + items + '</div>'
@@ -198,7 +242,7 @@
       + '</div>'
       + '<div class="order-foot">'
       + '<button class="btn btn-print" data-print="' + key + '" type="button">🖨️ 打印发票</button>'
-      + '<button class="btn btn-done" data-done="' + key + '" type="button">✓ 已完成(移除)</button>'
+      + (o.status === 'rejected' ? '<span>已拒绝 / Rejected</span>' : o.status === 'done' ? '<span>✓ 已完成</span>' : '<button class="btn btn-done" data-done="' + key + '" type="button">✓ 标记完成</button>')
       + '</div>'
       + '</div>';
   }
@@ -213,8 +257,7 @@
     document.querySelectorAll('[data-done]').forEach(function (btn) {
       btn.onclick = function () {
         var k = btn.getAttribute('data-done');
-        pane.child(k).update({ status: 'done' });
-        setTimeout(function () { pane.child(k).remove(); }, 250);
+        pane.child(k).update({ status: 'done' }).catch(function(err){alert('Update failed / 更新失败: '+err.message);});
       };
     });
   }
@@ -234,7 +277,13 @@
     });
     var c = o.customer || {};
     var cust = '姓名/Name: ' + esc(c.name || '') + '<br>电话/Phone: ' + esc(c.phone || '');
-    if (o.type === 'delivery') cust += '<br>地址/Address: ' + esc(c.address || '');
+    if (o.type === 'delivery') {
+      var dl2 = c.delivery || {};
+      cust += '<br>地址/Address: ' + esc(c.address || '');
+      if (dl2.zone) cust += '<br>配送区/Delivery area: ' + esc(dl2.zone.name || '') + ' · fee ' + money(dl2.zone.fee || 0) + (dl2.zone.min ? ' · min order ' + money(dl2.zone.min) : '');
+      if (dl2.lat != null && dl2.lng != null) cust += '<br>地图定位/Pin: ' + Number(dl2.lat).toFixed(5) + ', ' + Number(dl2.lng).toFixed(5) + (dl2.verified === false ? ' (UNVERIFIED — please call customer)' : '');
+      else if (dl2.verified === false) cust += '<br>地图定位/Pin: NOT VERIFIED — please call customer';
+    }
     if (c.time) cust += '<br>时间/Time: ' + esc(c.time);
     var notes = c.notes ? '<div class="inv-notes">特别要求 / Special instructions:<br>' + esc(c.notes) + '</div>' : '';
     var feeRow = (o.type === 'delivery' && (o.fee || 0) > 0)
@@ -300,7 +349,7 @@
   }
 
   /* ---------- boot ---------- */
-  if (!KEY_OK) { notFound(); return; }
+  // Database rules enforce administrative access; the URL key is not authentication.
   if (!cfg.apiKey || !cfg.databaseURL) { setupNote(); return; }
   if (!firebaseApi) { show('<div class="gate">Firebase SDK 加载失败，请检查网络。</div>'); return; }
 

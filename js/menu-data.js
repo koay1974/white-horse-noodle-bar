@@ -4,9 +4,9 @@ var RESTAURANT_DATA = {
     "name": "White Horse & Noodle Bar",
     "brand": "Noodle Bar",
     "address": "32 Bedford Street, Loughborough, LE11 2DS",
-    "phoneDisplay": "07717 885459",
-    "phoneTel": "+447717885459",
-    "whatsapp": "447717885459",
+    "phoneDisplay": "01509458855",
+    "phoneTel": "+441509458855",
+
     "email": "noodlebar37@gmail.com",
     "cuisines": "Chinese · Japanese · Vietnamese",
     "website": "https://www.whitehorsenoodlebar.co.uk",
@@ -69,57 +69,105 @@ var RESTAURANT_DATA = {
   "note": "Christmas Day, Boxing Day and New Year’s Day closed",
   "delivery_zones": [
     {
+      "id": "zone6",
       "name": "Zone 6",
       "fee": 2.9,
       "min": 0,
-      "type": "circle"
+      "type": "circle",
+      "radiusKm": 1.6
     },
     {
+      "id": "zone5",
       "name": "Zone 5",
       "fee": 3.5,
-      "min": 10
+      "min": 10,
+      "type": "circle",
+      "radiusKm": 2.6
     },
     {
+      "id": "zone4",
       "name": "Zone 4",
       "fee": 3.8,
-      "min": 20
+      "min": 20,
+      "type": "circle",
+      "radiusKm": 3.5
     },
     {
+      "id": "zone3",
       "name": "Zone 3",
       "fee": 4.4,
-      "min": 25
+      "min": 25,
+      "type": "circle",
+      "radiusKm": 4.5
     },
     {
+      "id": "zone2",
       "name": "Zone 2",
       "fee": 4.8,
-      "min": 30
+      "min": 30,
+      "type": "circle",
+      "radiusKm": 5.5
     },
     {
+      "id": "zone1",
       "name": "Zone 1",
       "fee": 5.85,
-      "min": 30
+      "min": 30,
+      "type": "circle",
+      "radiusKm": 7.0
     },
     {
-      "name": "Burton on Wolds",
-      "fee": 5.5,
-      "min": 35
-    },
-    {
-      "name": "Shepshed",
-      "fee": 5.5,
-      "min": 35
-    },
-    {
+      "id": "woodhouse",
       "name": "Woodhouse",
       "fee": 5.95,
-      "min": 35
+      "min": 35,
+      "type": "circle",
+      "radiusKm": 7.5,
+      "place": "woodhouse|quorn"
     },
     {
+      "id": "shepshed",
+      "name": "Shepshed",
+      "fee": 5.5,
+      "min": 35,
+      "type": "circle",
+      "radiusKm": 8.0,
+      "place": "shepshed"
+    },
+    {
+      "id": "burton",
+      "name": "Burton on Wolds",
+      "fee": 5.5,
+      "min": 35,
+      "type": "circle",
+      "radiusKm": 11.0,
+      "place": "burton\\s+on\\s+(the\\s+)?wolds|burton\\s+o\\s+wolds"
+    },
+    {
+      "id": "rothley",
       "name": "Rothley",
       "fee": 6.85,
-      "min": 35
+      "min": 35,
+      "type": "circle",
+      "radiusKm": 10.0,
+      "place": "rothley"
+    },
+    {
+      "id": "mountsorrel",
+      "name": "Mountsorrel",
+      "fee": 6.85,
+      "min": 35,
+      "type": "circle",
+      "radiusKm": 10.0,
+      "place": "mountsorrel"
     }
   ],
+  "delivery_config": {
+    "origin": { "lat": 52.7663, "lng": -1.2062 },
+    "maxRadiusKm": 11,
+    "allowedOutcodes": ["le11", "le12"],
+    "unit": "miles"
+  },
   "categories": [
     {
       "id": 1274586,
