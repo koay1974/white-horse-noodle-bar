@@ -29,7 +29,23 @@
   var EXTRA_OPTIONS = EXTRAS_DATA.extras;
 
   var cart = loadCart();
-  var sendingOrder = false, sendingBooking = false;
+  var sendingOrder = false, sendingBooking = false, checkingPrices = false;
+  var originalPrices = {};
+  CATEGORIES.forEach(function(c){c.items.forEach(function(i){originalPrices[String(i.id)]=i.price;});});
+  function refreshOnlinePrices(){
+    return fetch(FB_CONFIG.databaseURL.replace(/\/$/,'')+'/menuPrices.json',{cache:'no-store'}).then(function(r){if(!r.ok)throw new Error('menu prices unavailable');return r.json();}).then(function(p){
+      p=p||{}; var changed=false;
+      CATEGORIES.forEach(function(c){c.items.forEach(function(i){var v=p[String(i.id)];i.price=typeof v==='number'&&v>=0.01&&v<=500?v:originalPrices[String(i.id)];});});
+      cartKeys().forEach(function(k){
+        var line=cart[k],it=findItem(line.id);if(!it)return;
+        var sizePrice=0;if(line.size && it.sizes){var size=it.sizes.find(function(x){return x.name===line.size||x.en===line.size||x.label===line.size;});if(size)sizePrice=Number(size.price)||0;}
+        var next=round2(it.price+sizePrice+(line.base?Number(line.base.price)||0:0)+(line.extras||[]).reduce(function(a,x){return a+(Number(x.price)||0);},0));
+        if(next!==line.unit){line.unit=next;changed=true;}
+      });
+      if(changed){saveCart();refreshCartUI();updateSummary();}
+      document.querySelectorAll("[data-detail]").forEach(function(btn){var item=findItem(btn.getAttribute("data-detail"));var label=btn.parentElement.querySelector(".item-price");if(item&&label)label.textContent=money(item.price);});return changed;
+    });
+  }
 
   /* ---------- helpers ---------- */
   function $(sel, root) { return (root || document).querySelector(sel); }
@@ -1723,7 +1739,12 @@
     $('#bookBtn').onclick = openBooking;
 
     function submitOrder() {
-      if (sendingOrder || !cartCount()) return;
+      if (sendingOrder || checkingPrices || !cartCount()) return;
+      checkingPrices=true;
+      refreshOnlinePrices().then(function(changed){checkingPrices=false;if(changed){toast('Prices updated. Please review your total and confirm again.');return;}submitCheckedOrder();}).catch(function(){checkingPrices=false;toast('Unable to check current prices. Please try again or call '+R.phoneDisplay+'.');});
+    }
+    function submitCheckedOrder(){
+      if(sendingOrder||!cartCount())return;
       // Guest checkout is allowed. Authentication is acquired silently on submission.
       var name = ($('#custName').value || '').trim();
       var phone = ($('#custPhone').value || '').trim();
@@ -1769,6 +1790,7 @@
           var line = cart[k];
           return {
             name: line.name,
+            itemId: String(line.id),
             size: line.size || null,
             base: line.base,
             extras: line.extras || [],
@@ -2095,6 +2117,7 @@
     setupNav();
     bindEvents();
     refreshCartUI();
+    refreshOnlinePrices().catch(function(){toast("Current menu prices could not be checked.");});
   }
 
   document.addEventListener('DOMContentLoaded', init);
