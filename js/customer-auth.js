@@ -6,6 +6,8 @@
   'use strict';
   var auth = null, db = null, user = null, initialized = false, authReady = null, anonymousPending = null;
   var mode = 'login', bookingQuery = null, bookingListener = null;
+  var noticeQuery = null, noticeListener = null, noticeUid = null;
+  function stopBookingNotice(){if(noticeQuery&&noticeListener)noticeQuery.off('value',noticeListener);noticeQuery=null;noticeListener=null;noticeUid=null;var el=d.getElementById('bookingStatusNotice');if(el){el.hidden=true;el.textContent='';}}
   function stopBookings(){if(bookingQuery && bookingListener)bookingQuery.off('value',bookingListener);bookingQuery=null;bookingListener=null;}
   function configured() { return !!(w.FB_CONFIG && FB_CONFIG.apiKey && FB_CONFIG.authDomain && FB_CONFIG.databaseURL && FB_CONFIG.projectId && w.firebase); }
   function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
@@ -17,7 +19,7 @@
     authReady = new Promise(function(resolve,reject) {
       var unsubscribe = auth.onAuthStateChanged(function(u){resolve(u);if(unsubscribe)unsubscribe();},reject);
     });
-    auth.onAuthStateChanged(function(u) { if(user && !user.isAnonymous && (!u || u.uid!==user.uid)){stopBookings();} user = u; updateButton(); });
+    auth.onAuthStateChanged(function(u) { if(user && !user.isAnonymous && (!u || u.uid!==user.uid)){stopBookings();} user = u; updateButton(); syncBookingNotice(); });
     return true;
   }
   function ensureUI() {
@@ -44,7 +46,7 @@
   function close(){stopBookings();var x=d.getElementById('customerAuthBackdrop');if(x)x.classList.remove('show');}
   function message(s, bad){var el=d.getElementById('customerAuthMessage');if(el){el.textContent=s;el.className='customer-auth-message'+(bad?' error':'');}}
   // Use Firebase-hosted verification; do not send a local/file continue URL.
-  function refreshVerified(u){return u.reload().then(function(){user=auth.currentUser;if(user && user.emailVerified){return user.getIdToken(true).then(function(){updateButton();return db.ref('customers/'+user.uid).once('value');}).then(function(snap){if(!snap.exists()){return db.ref('customers/'+user.uid).set({uid:user.uid,email:user.email,name:user.displayName||'',createdAt:w.firebase.database.ServerValue.TIMESTAMP});}}).then(function(){return true;});}return false;});}
+  function refreshVerified(u){return u.reload().then(function(){user=auth.currentUser;if(user && user.emailVerified){return user.getIdToken(true).then(function(){updateButton();syncBookingNotice();return db.ref('customers/'+user.uid).once('value');}).then(function(snap){if(!snap.exists()){return db.ref('customers/'+user.uid).set({uid:user.uid,email:user.email,name:user.displayName||'',createdAt:w.firebase.database.ServerValue.TIMESTAMP});}}).then(function(){return true;});}return false;});}
   function open() {
     if (!configured()) { show('<h2 id="customerAuthTitle">Customer account</h2><p class="customer-auth-message error">Account service is not configured yet. The restaurant owner must add the Firebase Web App settings in js/config.js and enable Email/Password sign-in.</p>'); return; }
     initFirebase();
@@ -73,6 +75,28 @@
     d.getElementById('caBookings').onclick=bookingsScreen;
     d.getElementById('caAddresses').onclick=function(){profileScreen(true);};
     d.getElementById('caSignOut').onclick=function(){auth.signOut().then(function(){user=null;close();updateButton();});};
+  }
+  // Watch only the signed-in, verified customer's reservations even outside My Bookings.
+  function syncBookingNotice(){
+    if(!db||!isVerified()){stopBookingNotice();return;}
+    var uid=auth.currentUser.uid;
+    if(noticeUid===uid)return;
+    stopBookingNotice();noticeUid=uid;
+    var host=d.getElementById('bookingStatusNotice');
+    if(!host){host=d.createElement('section');host.id='bookingStatusNotice';host.setAttribute('aria-live','polite');host.setAttribute('aria-atomic','true');host.style.cssText='margin:12px auto;padding:12px 16px;max-width:960px;border:1px solid #9bb8a6;border-radius:10px;background:#f3fbf5;color:#173d26;text-align:center;box-sizing:border-box;';host.hidden=true;var header=d.getElementById('topbar');if(header&&header.parentNode)header.parentNode.insertBefore(host,header.nextSibling);else d.body.insertBefore(host,d.body.firstChild);}
+    noticeQuery=db.ref('reservations').orderByChild('customerUid').equalTo(uid);
+    noticeListener=function(snap){
+      if(!auth.currentUser||auth.currentUser.uid!==uid||!isVerified())return;
+      var recent=[];var today=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/London',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());var parts={};today.forEach(function(p){parts[p.type]=p.value;});var cutoff=new Date(Date.UTC(+parts.year,+parts.month-1,+parts.day)-7*86400000).toISOString().slice(0,10);
+      snap.forEach(function(c){var b=c.val();if(b&&b.customerUid===uid&&(b.status==='pending'||String(b.date||'')>=cutoff))recent.push(b);});
+      recent.sort(function(a,b){return String(a.date||'').localeCompare(String(b.date||''))||String(a.time||'').localeCompare(String(b.time||''));});
+      host.textContent='';
+      if(!recent.length){host.hidden=true;return;}
+      var heading=d.createElement('strong');heading.textContent='Your table bookings';host.appendChild(heading);
+      recent.slice(0,5).forEach(function(b){var line=d.createElement('div');var status=b.status==='confirmed'?'✓ Confirmed — your table is booked':b.status==='declined'?'Declined — please contact us':'Pending — awaiting confirmation';line.textContent=status+' · '+String(b.date||'')+' at '+String(b.time||'')+' (UK) · '+String(b.partySize||'')+' guests';line.style.marginTop='6px';host.appendChild(line);});
+      var link=d.createElement('button');link.type='button';link.className='btn btn-ghost';link.textContent='View all bookings';link.style.marginTop='8px';link.onclick=bookingsScreen;host.appendChild(link);host.hidden=false;
+    };
+    noticeQuery.on('value',noticeListener,function(){if(noticeUid===uid){host.hidden=true;host.textContent='';stopBookingNotice();}});
   }
   function bookingsScreen(){
     if(!requireVerified())return;
