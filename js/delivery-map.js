@@ -96,7 +96,7 @@
   //   reason: 'polygon' | 'place' | 'radius' | 'out-of-area' | 'no-location'
   function evaluate(loc, placeText) {
     var out = { deliverable: false, zone: null, distanceKm: null, reason: 'no-location' };
-    if (!loc || !isFinite(loc.lat) || !isFinite(loc.lng)) return out;
+    if (!loc || !Number.isFinite(loc.lat) || !Number.isFinite(loc.lng)) return out;
     var origin = CFG.origin;
     var dist = origin ? haversineKm(origin.lat, origin.lng, loc.lat, loc.lng) : null;
     out.distanceKm = dist;
@@ -116,7 +116,7 @@
     var placeHit = null;
     for (var j = 0; j < ZONES.length; j++) {
       var tz = ZONES[j];
-      if (!tz.placeRe || !tz.placeRe.test(placeNorm)) continue;
+      if ((tz.poly && tz.poly.length >= 3) || !tz.placeRe || !tz.placeRe.test(placeNorm)) continue;
       if (tz.radiusKm != null && dist != null && dist > tz.radiusKm) continue;
       if (!placeHit || (tz.radiusKm != null && (placeHit.radiusKm == null || tz.radiusKm < placeHit.radiusKm))) placeHit = tz;
     }
@@ -127,7 +127,7 @@
       var radiusHit = null;
       for (var k = 0; k < ZONES.length; k++) {
         var cz = ZONES[k];
-        if (cz.placeRe) continue; // 村镇区域只按地名匹配
+        if (cz.placeRe || (cz.poly && cz.poly.length >= 3)) continue; // 村镇区域只按地名匹配
         if (cz.radiusKm != null && dist <= cz.radiusKm) {
           if (!radiusHit || cz.radiusKm < radiusHit.radiusKm) radiusHit = cz;
         }
@@ -137,6 +137,17 @@
 
     out.reason = 'out-of-area';
     return out;
+  }
+
+  // The pin may refine an address, not turn a distant address into a cheaper zone.
+  // A 2 km tolerance accommodates approximate rural postcode centres; mismatches need staff review.
+  function evaluateAddress(address, point) {
+    if (!address || !address.centroid || !point || !isValidPostcode(address.postcode) || !postcodeAllowed(address.postcode) ||
+        !Number.isFinite(point.lat) || !Number.isFinite(point.lng) ||
+        !Number.isFinite(address.centroid.lat) || !Number.isFinite(address.centroid.lng)) return {deliverable:false,zone:null,reason:'postcode'};
+    if (haversineKm(point.lat,point.lng,address.centroid.lat,address.centroid.lng)>2)
+      return {deliverable:false,zone:null,reason:'pin-mismatch'};
+    return evaluate(point, address.town || '');
   }
 
   /* ---------- 地址组件 → 结构化地址（Google Geocoder / Places 组件格式） ---------- */
@@ -246,6 +257,7 @@
     postcodeAllowed: postcodeAllowed,
     findPostcodeIn: findPostcodeIn,
     evaluate: evaluate,
+    evaluateAddress: evaluateAddress,
     addressFromComponents: addressFromComponents,
     formatAddressFromComponents: formatAddressFromComponents,
     postcodeLoc: pcLookup,        // 邮编 → { lat, lng, live } | null
@@ -531,6 +543,7 @@
     return {
       kind: 'google',
       attach: function (host) {
+        if (hostEl !== host) map = null;
         hostEl = host;
         try { ensureMap(); } catch (e) { console.warn('[delivery] google map init failed', e); }
       },
@@ -675,6 +688,18 @@
     return leafletLoader;
   }
 
+  function addZoneLayers(L,map,origin) {
+    var colors=['#376eaa','#8956a8','#327f8a','#a26e23','#297b58','#b85640'];
+    var result=[];
+    ZONES.forEach(function(z,i){
+      var color=colors[i%colors.length];
+      var style={color:color,weight:2,opacity:.8,fillColor:color,fillOpacity:0.015,interactive:false};
+      if(z.poly&&z.poly.length>=3)result.push(L.polygon(z.poly,style).addTo(map));
+      else if(!z.placeRe&&Number.isFinite(z.radiusKm))result.push(L.circle([origin.lat,origin.lng],Object.assign({radius:z.radiusKm*1000},style)).addTo(map));
+    });
+    return result;
+  }
+
   function makeOsmApi(L) {
     var map = null, marker = null, hostEl = null;
     var layers = [];
@@ -686,23 +711,8 @@
       layers.forEach(function (l) { map.removeLayer(l); });
       layers = [];
       var origin = CFG.origin;
-      // 只画最外圈（Zone 1 半径）和店主自定义的多边形，避免一圈套一圈看不清
-      var outer = 0;
-      ZONES.forEach(function (z) {
-        if (z.placeRe && !(z.poly && z.poly.length >= 3)) return;
-        if (z.radiusKm != null && z.radiusKm > outer) outer = z.radiusKm;
-        if (z.poly && z.poly.length >= 3) {
-          layers.push(L.polygon(z.poly, {
-            color: '#128c4a', weight: 1.5, opacity: .7, fillColor: '#128c4a', fillOpacity: .05, interactive: false
-          }).addTo(map));
-        }
-      });
-      if (outer > 0) {
-        layers.push(L.circle([origin.lat, origin.lng], {
-          radius: outer * 1000, color: '#128c4a', weight: 2, opacity: .75, dashArray: '6 6',
-          fillColor: '#128c4a', fillOpacity: .035, interactive: false, className: 'dm-zone-ring'
-        }).addTo(map));
-      }
+      // Only draw configured shapes, not a misleading maximum-distance circle.
+      addZoneLayers(L,map,origin).forEach(function(layer){layers.push(layer);});
       // 店里位置的小标记
       layers.push(L.circleMarker([origin.lat, origin.lng], {
         radius: 5, color: '#fff', weight: 2, fillColor: '#128c4a', fillOpacity: 1, interactive: false
@@ -723,37 +733,18 @@
         L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
           maxZoom: 19, attribution: '&copy; OpenStreetMap contributors'
         }).addTo(map);
-        // 图钉固定在地图视口正中（= 地图中心）：拖地图时图钉不动，地图停了反查图钉位置的地址
-        var pin = document.createElement('img');
-        pin.className = 'dm-pin dm-pin-center';
-        pin.alt = '';
-        pin.src = PIN_IMG;
-        pin.setAttribute('aria-hidden', 'true');
-        hostEl.appendChild(pin);
-        marker = { _el: pin };
+        marker = L.marker([CFG.origin.lat,CFG.origin.lng], {
+          draggable:true,autoPan:true,title:'Delivery location',alt:'Drag to your door',
+          icon:L.icon({iconUrl:PIN_IMG,iconSize:[44,44],iconAnchor:[22,44]})
+        }).addTo(map);
         drawZones();
-        map.on('move', function () {
-          if (raf) return;
-          raf = global.requestAnimationFrame ? global.requestAnimationFrame(function () {
-            raf = 0;
-            if (!map) return;
-            var c = map.getCenter();
-            fireShape({ lat: c.lat, lng: c.lng });
-          }) : setTimeout(function () {
-            raf = 0;
-            if (!map) return;
-            var c = map.getCenter();
-            fireShape({ lat: c.lat, lng: c.lng });
-          }, 16);
-        });
-        // 点击地图 → 把地图中心移到点击处
-        map.on('click', function (e) {
-          map.setView(e.latlng, Math.max(map.getZoom(), 17), { animate: true });
-        });
+        marker.on('dragend',function(){var p=marker.getLatLng();fireShape({lat:p.lat,lng:p.lng});});
+        map.on('click',function(e){marker.setLatLng(e.latlng);fireShape({lat:e.latlng.lat,lng:e.latlng.lng});});
       },
       show: function (loc, zoom) {
-        if (!map) return;
-        map.setView([loc.lat, loc.lng], zoom || 16, { animate: false });
+        if (!map || !marker) return;
+        marker.setLatLng([loc.lat,loc.lng]);
+        map.setView([loc.lat,loc.lng],zoom||16,{animate:false});
       },
       zoom: function (d) { if (map) map.setZoom((map.getZoom() || 16) + d); },
       // 连续拖动时只保留最后一次反查：结果带序号，调用方自己丢掉旧结果；这里只把过期的请求直接跳过
@@ -912,7 +903,8 @@
     var minX = Math.floor((k.x - halfW) / 256), maxX = Math.floor((k.x + halfW) / 256);
     var minY = Math.floor((k.y - halfH) / 256), maxY = Math.floor((k.y + halfH) / 256);
     var kmPx = 40075 * Math.cos(origin.lat * Math.PI / 180) / (256 * n);    // 每个 CSS px 的公里数
-    var R = radiusKm / kmPx;                       // 半径（CSS px）
+    var circleRadius = Math.max.apply(null,[0].concat(ZONES.filter(function(z){return !z.placeRe&&!(z.poly&&z.poly.length>=3);}).map(function(z){return z.radiusKm||0;})));
+    var R = circleRadius / kmPx / DS;                       // 半径（CSS px）
     var tileWpct = 256 / (2 * halfW) * 100;        // 一张瓦片的宽度占地图宽度的 %
     var tileHpct = 256 / (2 * halfH) * 100;        // 一张瓦片的高度占地图高度的 %
     var html = '<div class="info-static-map">';
@@ -962,10 +954,7 @@
           try { cartoLayer.bringToBack(); } catch (e) {}
         }
       });
-      L.circle([origin.lat, origin.lng], {
-        radius: radiusKm * 1000, color: '#128c4a', weight: 2, opacity: .9, dashArray: '6 6',
-        fillColor: '#128c4a', fillOpacity: .08, interactive: false
-      }).addTo(map);
+      addZoneLayers(L,map,origin);
       var pin = L.divIcon({
         className: 'info-pin-wrap',
         html: '<div class="info-pin"><span></span></div>',
