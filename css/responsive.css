@@ -1,0 +1,99 @@
+/* White Horse mobile layout repair, independent of delivery tariffs. */
+:root {
+  --visible-height: 100vh;
+  --visible-top: 0px;
+  --topbar-height: 61px;
+  --sticky-stack: 110px;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+@supports (height: 100dvh) { :root { --visible-height: 100dvh; } }
+html { width: 100%; max-width: 100%; overflow-x: hidden; }
+body { width: 100%; max-width: 100%; min-width: 0; overflow-x: clip; }
+.topbar, .hero, .catnav, #menuContent, .footer { width: 100%; min-width: 0; max-width: 100%; }
+.container, .topbar-inner, .catnav-inner { width: 100%; min-width: 0; }
+.brand, .brand-text, .topbar-actions, .field, .opt-grid > *, .item-card { min-width: 0; }
+.brand-mark { flex: 0 0 auto; }
+.brand { flex: 1 1 auto; }
+.topbar-actions { flex: 0 0 auto; }
+.brand-name, .brand-sub, .item-name, .item-desc, .map-addr-main { overflow-wrap: anywhere; }
+.catnav { top: var(--topbar-height); }
+.catnav-inner { overscroll-behavior-x: contain; }
+.category { scroll-margin-top: calc(var(--sticky-stack) + 12px); }
+/* A closed off-canvas drawer must not extend the Safari document width. */
+.cart-drawer:not(.open) { visibility:hidden; transform:none; pointer-events:none; }
+.cart-drawer.open { visibility:visible; transform:none; }
+.cart-drawer { top: var(--visible-top); bottom:auto; height:var(--visible-height); max-width:100%; }
+.drawer-head, .drawer-foot { flex:0 0 auto; }
+.drawer-body { min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch; }
+.drawer-foot { padding-bottom:max(20px,env(safe-area-inset-bottom)); }
+.cart-fab { bottom:max(18px,env(safe-area-inset-bottom)); }
+/* Keep overlays within the currently visible viewport, including browser chrome/keyboard. */
+.modal-overlay, .customer-auth-backdrop {
+  top:var(--visible-top); bottom:auto; height:var(--visible-height); max-height:var(--visible-height);
+  overflow-x:hidden; overflow-y:auto; overscroll-behavior:contain;
+  -webkit-overflow-scrolling:touch;
+  padding-bottom:max(24px,env(safe-area-inset-bottom));
+}
+.modal-overlay.show, .customer-auth-backdrop.show { display:block; }
+.modal, .info-modal, .customer-auth-card { min-width:0; margin:0 auto; max-width:100%; }
+.modal { width:min(520px,100%); }
+.info-modal { width:min(860px,100%); }
+.customer-auth-card { max-height:none; overflow:visible; }
+.modal h2 { padding-right:30px; }
+.field input, .field textarea, .field select, .addr-row input, .map-detail input, .customer-auth-card input { font-size:16px; min-width:0; }
+/* Checkout has exactly one form scroller and a separate, always reachable submit button. */
+#modalOverlay .checkout-modal {
+  max-height:calc(var(--visible-height) - 48px);
+  min-height:0; display:flex; flex-direction:column; padding:0; overflow:hidden;
+}
+.checkout-modal .modal-close { z-index:3; background:var(--paper); border-radius:8px; }
+.checkout-content { min-height:0; overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; padding:24px; }
+.checkout-submit { flex:0 0 auto; border-top:1px solid var(--line); background:var(--paper); padding:12px 24px max(12px,env(safe-area-inset-bottom)); }
+.checkout-submit button { margin:0; min-height:48px; }
+.checkout-submit .checkout-book { margin-top:8px; min-height:40px; padding:8px 12px; font-size:14px; }
+.checkout-submit .booking-hint { margin-top:5px; }
+/* The map no longer requires a squeezed, separately scrolling footer. */
+.map-overlay { padding:0; overflow-y:auto; }
+.modal.map-modal { height:auto; min-height:100%; max-height:none; width:100%; max-width:none; margin:0; display:flex; flex-direction:column; overflow:visible; }
+.map-head { flex:0 0 auto; padding-right:58px; }
+.map-head h2 { padding-right:0; }
+.map-wrap { flex:0 0 auto; height:clamp(150px,calc(var(--visible-height) * .48),450px); min-height:150px; }
+.map-foot { flex:1 0 auto; max-height:none; overflow:visible; padding-bottom:max(16px,env(safe-area-inset-bottom)); }
+.map-foot .map-addr { padding-right:48px; }
+.map-actions { flex-wrap:wrap; }
+.map-actions #mapConfirm { max-width:none; }
+.map-actions .btn { min-height:44px; }
+@media(max-width:560px) {
+  .topbar-inner { padding:8px 10px; gap:8px; }
+  .brand { gap:6px; }
+  .brand-sub { display:none; }
+  .brand-mark { width:30px; height:30px; }
+  .topbar-actions { gap:4px; }
+  .topbar-actions .btn { padding:8px 9px; min-height:38px; font-size:12px; }
+  #accountBtn { max-width:82px; white-space:normal; overflow-wrap:anywhere; }
+  .modal-overlay { padding:8px; padding-bottom:max(8px,env(safe-area-inset-bottom)); }
+  #modalOverlay .checkout-modal { max-height:calc(var(--visible-height) - 16px); }
+  .checkout-content { padding:16px; }
+  .checkout-submit { padding:10px 16px max(10px,env(safe-area-inset-bottom)); }
+  .addr-start-head { flex-wrap:wrap; gap:4px; }
+  .addr-step { white-space:normal; }
+  .map-overlay { padding:0; }
+  .map-legend { font-size:10px; padding:3px 6px; bottom:16px; }
+  .customer-auth-backdrop { padding:8px; }
+  .customer-auth-card { padding:20px 16px; }
+}
+@media(max-height:480px) {
+  .modal-overlay { padding-top:6px; padding-bottom:6px; }
+  #modalOverlay .checkout-modal { max-height:calc(var(--visible-height) - 12px); }
+  .checkout-content { padding-top:12px; padding-bottom:12px; }
+  .checkout-submit { padding-top:6px; padding-bottom:6px; }
+  .checkout-submit button { min-height:44px; padding:8px 16px; }
+  .checkout-submit .checkout-book { margin-top:5px; }
+  .checkout-submit .booking-hint { margin-top:2px; font-size:11px; }
+  .map-overlay { padding:0; }
+  .map-wrap { height:clamp(150px,calc(var(--visible-height) * .42),230px); }
+}
+/* If a software keyboard leaves a very small visual viewport, keep everything scrollable. */
+.viewport-cramped #modalOverlay .checkout-modal { display:block; max-height:none; overflow:visible; }
+.viewport-cramped .checkout-content { overflow:visible; }
