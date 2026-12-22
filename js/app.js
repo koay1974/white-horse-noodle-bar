@@ -197,13 +197,17 @@
   function setupNav() {
     var pills = $all('.catpill');
     var sections = $all('.category');
+    function stickyOffset() {
+      var header = $('#topbar'), nav = $('.catnav');
+      return (header ? header.offsetHeight : 0) + (nav ? nav.offsetHeight : 0) + 12;
+    }
 
     pills.forEach(function (pill) {
       pill.addEventListener('click', function () {
         var ci = Number(pill.getAttribute('data-pill'));
         var sec = sections[ci];
         if (sec) {
-          var top = sec.getBoundingClientRect().top + window.pageYOffset - 130;
+          var top = sec.getBoundingClientRect().top + window.pageYOffset - stickyOffset();
           window.scrollTo({ top: top, behavior: 'smooth' });
         }
       });
@@ -214,7 +218,7 @@
       if (ticking) return;
       ticking = true;
       requestAnimationFrame(function () {
-        var y = window.pageYOffset + 150;
+        var y = window.pageYOffset + stickyOffset() + 20;
         var active = 0;
         sections.forEach(function (sec, i) {
           if (sec.offsetTop <= y) active = i;
@@ -226,6 +230,7 @@
       });
     }
     window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll, { passive: true });
     onScroll();
   }
 
@@ -513,16 +518,17 @@
     return html;
   }
 
-  function showModalHtml(html) {
+  function showModalHtml(html, extraClass) {
     var modal = $('#modalOverlay');
-    modal.innerHTML = '<div class="modal" role="dialog" aria-modal="true">'
+    modal.innerHTML = '<div class="modal' + (extraClass ? ' ' + extraClass : '') + '" role="dialog" aria-modal="true">'
       + '<button class="modal-close" data-close-modal type="button" aria-label="Close">×</button>'
       + html
       + '</div>';
     modal.classList.add('show');
+    modal.scrollTop = 0;
     setTimeout(function () {
       var first = modal.querySelector('button, input');
-      if (first) first.focus();
+      if (first) { try { first.focus({ preventScroll: true }); } catch (e) { first.focus(); } }
     }, 50);
   }
 
@@ -560,7 +566,7 @@
 
   function buildCheckoutModal() {
     var html =
-      '<h2>Checkout</h2>' +
+      '<div class="checkout-content"><h2>Checkout</h2>' +
       '<div class="field-row">' +
       '  <label class="field"><span>Full name *</span><input type="text" id="custName" autocomplete="name" maxlength="100" placeholder="Your name"></label>' +
       '  <label class="field"><span>Mobile number *</span><input type="tel" id="custPhone" autocomplete="tel" maxlength="30" placeholder="07xxx / +44..."></label>' +
@@ -593,11 +599,10 @@
       '<label class="field"><span>Preferred time (optional)</span><input type="text" id="custTime" placeholder="e.g. 6:30pm, or leave blank for ASAP"></label>' +
       '<label class="field field-note"><span>Special Instructions (allergies, dietary, requests)</span><textarea id="custNotes" rows="3" placeholder="e.g. peanut / nut allergy, no MSG, no spring onion, extra chilli sauce..."></textarea></label>' +
       '<div class="checkout-summary" id="checkoutSummary"></div>' +
-      '<button type="button" class="btn btn-order-confirm btn-xl" id="confirmBtn">Confirm Send Order</button>' +
-      '<div class="checkout-divider"><span>or</span></div>' +
-      '<button type="button" class="btn btn-email btn-xl" id="bookBtn">Book a Table</button><p class="checkout-hint">A verified account is required for table reservations.</p>' +
-      '<p class="checkout-hint">No account required for food orders. Pay on collection or delivery. For enquiries call ' + esc(R.phoneDisplay) + '.</p>';
-    showModalHtml(html);
+      '<p class="checkout-hint">No account required for food orders. Pay on collection or delivery. For enquiries call ' + esc(R.phoneDisplay) + '.</p></div>' +
+      '<div class="checkout-submit"><button type="button" class="btn btn-order-confirm btn-xl" id="confirmBtn">Confirm Send Order</button>' +
+      '<button type="button" class="btn btn-email btn-xl checkout-book" id="bookBtn">Book a Table</button><p class="checkout-hint booking-hint">A verified account is required for table reservations.</p></div>';
+    showModalHtml(html, 'checkout-modal');
     wireCheckoutModal();
     syncAddressUI();
     updateSummary();
@@ -1077,6 +1082,7 @@
       '  </div>' +
       '</div>';
     shell.classList.add('show');
+    shell.scrollTop = 0;
     document.documentElement.classList.add('map-open');
     document.body.classList.add('map-open');
 
@@ -1675,7 +1681,7 @@
     updateSummary();
     // 图钉拖到别处后就放最上面：确认过的地址 + 费用一眼能看到
     try {
-      var m = $('#modalOverlay .modal'); if (m && m.scrollTo) m.scrollTo({ top: 0, behavior: 'smooth' });
+      var m = $('#modalOverlay .checkout-content') || $('#modalOverlay'); if (m && m.scrollTo) m.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (e) { /* ignore */ }
     if (delivery.deliverable) toast('Location confirmed — ' + (delivery.zone ? delivery.zone.name : 'within delivery area'));
     else toast('Sorry — this location is outside our delivery area');
@@ -2092,7 +2098,7 @@
       if (e.target === $('#modalOverlay') || e.target.getAttribute('data-close-modal') !== null) closeModal();
     };
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape') { closeModal(); closeDrawer(); closeInfo(); }
+      if (e.key === 'Escape') { if (mapState) { closeMapModal(); return; } closeModal(); closeDrawer(); closeInfo(); }
     });
 
     $('#heroBook').onclick = openBooking;
