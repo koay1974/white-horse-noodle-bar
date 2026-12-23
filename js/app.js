@@ -559,9 +559,80 @@
   var mapState = null;         // 当前打开的地图选点器状态
 
 
+  // Fetch the member's saved details after Firebase restores the session.
+  // Never replace an input the customer has already edited or a confirmed map point.
+  var memberDraftUid = null;
+  function clearCheckoutDraft() {
+    delivery = null;
+    draft = { postcode: '', house: '', address: '', town: '', manualOpen: false };
+    memberDraftUid = null;
+  }
+  function activeMemberUid() {
+    var a = window.CustomerAuth;
+    return a && a.isVerified() && a.currentUser() ? a.currentUser().uid : null;
+  }
+  function loadSavedDetails(mode) {
+    var a = window.CustomerAuth, overlay = $('#modalOverlay');
+    if (!a || !a.getSavedProfile || !overlay) return;
+    var form = mode === 'booking' ? $('#bookingForm') : $('#modalOverlay .checkout-modal');
+    if (!form) return;
+    var ids = mode === 'booking' ? ['bookName','bookPhone'] :
+      ['custName','custPhone','custHouse','custTown','custPostcode','custAddress','custPostcodeManual'];
+    var fields = {}, initial = {}, touched = {};
+    ids.forEach(function(id){
+      var el = $('#'+id); if(!el)return;
+      fields[id]=el;initial[id]=el.value;
+      ['input','change'].forEach(function(event){el.addEventListener(event,function(){touched[id]=true;});});
+    });
+    var addressIds = ['custHouse','custTown','custPostcode','custAddress','custPostcodeManual'];
+    function untouched(id){return fields[id] && !touched[id] && fields[id].value===initial[id];}
+    function fill(id,value){if(value && untouched(id))fields[id].value=value;}
+    function stillOpen(){return overlay.classList.contains('show') && overlay.contains(form);}
+    a.getSavedProfile().then(function(p){
+      if(!p || activeMemberUid()!==p.uid || !stillOpen() || sendingOrder || checkingPrices || sendingBooking)return;
+      if(mode==='booking'){
+        // The display name may be present already; the saved profile takes precedence unless edited.
+        fill('bookName',p.name);fill('bookPhone',p.phone);return;
+      }
+      memberDraftUid=p.uid;
+      fill('custName',p.name);fill('custPhone',p.phone);
+      if(delivery || mapState || addressIds.some(function(id){return fields[id] && !untouched(id);}))return;
+      // Use profile fields plus a postcode embedded in the saved address, when available.
+      // Do not mark this address as map-confirmed, and never infer a conflicting postcode.
+      var address=String(p.address||'').trim().replace(/[\r\n]+/g,', ');
+      var pc=DM.normalizePostcode(p.postcode||''), embedded=DM.findPostcodeIn(address);
+      if(!DM.isValidPostcode(pc))pc=embedded;
+      else if(embedded && pc!==embedded)pc='';
+      if(embedded && pc===embedded){
+        var escapedPc=embedded.replace(/\s+/g,'').split('').join('\\s*');
+        address=address.replace(new RegExp('(?:,?\\s*)'+escapedPc+'(?:\\s*,?\\s*(?:United Kingdom|UK|GB))?\\s*$','i'),'').trim().replace(/[,\s]+$/,'');
+      }
+      var town=String(p.town||'').trim().slice(0,100);
+      if(fields.custTown && address){
+        var parts=address.split(',').map(function(x){return x.trim();}).filter(Boolean);
+        // Only split an explicitly separated locality; never invent one from the postcode.
+        if(!town && parts.length>1 && !/\d|\b(?:road|street|lane|avenue|close|drive|court|way|place|terrace|flat|floor)\b/i.test(parts[parts.length-1]))town=parts[parts.length-1];
+        if(town && parts.length>1 && parts[parts.length-1].toLowerCase()===town.toLowerCase())address=parts.slice(0,-1).join(', ');
+      }
+      fill('custHouse',address);fill('custPostcode',pc);
+      if(fields.custTown)fill('custTown',town);
+      else {fill('custAddress',address);fill('custPostcodeManual',pc);}
+      draft.house=fields.custHouse.value;draft.postcode=fields.custPostcode.value;
+      if(fields.custTown)draft.town=fields.custTown.value;
+      else draft.address=fields.custAddress.value;
+      syncAddressUI();updateSummary();
+      var hint=$('#savedDetailsNotice');
+      if(hint && (p.name||p.phone||address||pc)){hint.hidden=false;hint.textContent='Saved details loaded. Please check or edit them before ordering.';}
+    }).catch(function(){
+      if(!stillOpen())return;
+      var hint=$('#savedDetailsNotice');
+      if(hint && activeMemberUid()){hint.hidden=false;hint.textContent='Saved details could not be loaded. You can enter them manually.';}
+    });
+  }
+
   function buildCheckoutModal() {
     var html =
-      '<div class="checkout-content"><h2>Checkout</h2>' +
+      '<div class="checkout-content"><h2>Checkout</h2><p class="addr-hint" id="savedDetailsNotice" role="status" hidden></p>' +
       '<div class="field-row">' +
       '  <label class="field"><span>Full name *</span><input type="text" id="custName" autocomplete="name" maxlength="100" placeholder="Your name"></label>' +
       '  <label class="field"><span>Mobile number *</span><input type="tel" id="custPhone" autocomplete="tel" maxlength="30" placeholder="07xxx / +44..."></label>' +
@@ -594,6 +665,7 @@
     wireCheckoutModal();
     syncAddressUI();
     updateSummary();
+    loadSavedDetails('checkout');
   }
 
   // Keep the customer's typed address separate from the adjustable map point.
@@ -898,6 +970,7 @@
       '<label class="field"><span>Special requests (optional)</span><textarea id="bookNotes" rows="3" maxlength="1000"></textarea></label>'+
       '<p class="checkout-hint">Confirmation will appear in My Account → My Bookings. No online payment.</p>'+
       '<p id="bookingMessage" class="booking-message" role="status"></p><button class="btn btn-order-confirm btn-xl" type="submit" id="sendBooking">Request Booking</button></form>');
+    loadSavedDetails('booking');
     $('#bookingForm').onsubmit = function(e) {
       e.preventDefault();
       if(sendingBooking || !window.CustomerAuth.requireVerified()) return;
@@ -1079,6 +1152,15 @@
 
   /* ---------- events ---------- */
   function bindEvents() {
+    window.addEventListener('customer-account-changed',function(){
+      if(sendingOrder || sendingBooking)return;
+      if(mapState)closeMapModal();
+      var overlay=$('#modalOverlay');
+      if(overlay && (overlay.querySelector('.checkout-modal') || overlay.querySelector('#bookingForm'))){
+        closeModal();overlay.innerHTML='';
+      }
+      clearCheckoutDraft();
+    });
     $('#cartBtn').onclick = openDrawer;
     $('#cartFab').onclick = openDrawer;
     $('#drawerClose').onclick = closeDrawer;
@@ -1106,6 +1188,8 @@
   function openCheckout() {
     if (cartCount() === 0) { toast('Your basket is empty'); return; }
     closeDrawer();
+    if(memberDraftUid || activeMemberUid())clearCheckoutDraft();
+    memberDraftUid=activeMemberUid();
     buildCheckoutModal();
   }
 
