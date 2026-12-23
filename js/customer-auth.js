@@ -5,6 +5,7 @@
 (function (w, d) {
   'use strict';
   var auth = null, db = null, user = null, initialized = false, authReady = null, anonymousPending = null;
+  var observedMemberUid = null;
   var mode = 'login', bookingQuery = null, bookingListener = null;
   var noticeQuery = null, noticeListener = null, noticeUid = null;
   function stopBookingNotice(){if(noticeQuery&&noticeListener)noticeQuery.off('value',noticeListener);noticeQuery=null;noticeListener=null;noticeUid=null;var el=d.getElementById('bookingStatusNotice');if(el){el.hidden=true;el.textContent='';}}
@@ -19,7 +20,16 @@
     authReady = new Promise(function(resolve,reject) {
       var unsubscribe = auth.onAuthStateChanged(function(u){resolve(u);if(unsubscribe)unsubscribe();},reject);
     });
-    auth.onAuthStateChanged(function(u) { if(user && !user.isAnonymous && (!u || u.uid!==user.uid)){stopBookings();} user = u; updateButton(); syncBookingNotice(); });
+    auth.onAuthStateChanged(function(u) {
+      var nextUid = u && !u.isAnonymous ? u.uid : null;
+      if(observedMemberUid && nextUid !== observedMemberUid){
+        stopBookings();
+        // The ordering UI must discard any data belonging to the old account.
+        w.dispatchEvent(new Event('customer-account-changed'));
+      }
+      observedMemberUid = nextUid;
+      user = u; updateButton(); syncBookingNotice();
+    });
     return true;
   }
   function ensureUI() {
@@ -119,6 +129,24 @@
   function isVerified(){return !!(auth&&auth.currentUser&&!auth.currentUser.isAnonymous&&auth.currentUser.emailVerified&&auth.currentUser.providerData.some(function(p){return p.providerId==='password';}));}
   function requireVerified(){if(!configured()){open();return false;}if(!initialized)initFirebase();if(!isVerified()){open();return false;}return true;}
   function currentUser(){return auth&&auth.currentUser;}
+  // Read only the signed-in, email-verified customer's own profile.
+  // No anonymous sign-in, database writes, or caching of personal details.
+  function getSavedProfile(){
+    if(!initFirebase())return Promise.resolve(null);
+    return authReady.then(function(){
+      var u=auth.currentUser;
+      if(!isVerified())return null;
+      var uid=u.uid;
+      function clean(v,max){return typeof v==='string'?v.trim().slice(0,max):'';}
+      return db.ref('customers/'+uid).once('value').then(function(snap){
+        if(!isVerified()||auth.currentUser.uid!==uid)return null;
+        var p=snap.val()||{};
+        return {uid:uid,name:clean(p.name,100)||clean(u.displayName,100),
+          phone:clean(p.phone,30),address:clean(p.address,500),
+          postcode:clean(p.postcode,20),town:clean(p.town,100)};
+      });
+    });
+  }
   // Wait for persisted Firebase auth state so a signed-in member is not replaced by a guest.
   // Only create an anonymous identity when a guest actually submits an order.
   function orderIdentity(){
@@ -137,6 +165,6 @@
       return anonymousPending;
     });
   }
-  w.CustomerAuth={openBookings:bookingsScreen,open:open,close:close,isVerified:isVerified,requireVerified:requireVerified,currentUser:currentUser,orderIdentity:orderIdentity,init:initFirebase};
+  w.CustomerAuth={openBookings:bookingsScreen,open:open,close:close,isVerified:isVerified,requireVerified:requireVerified,currentUser:currentUser,getSavedProfile:getSavedProfile,orderIdentity:orderIdentity,init:initFirebase};
   d.addEventListener('DOMContentLoaded',function(){ensureUI();initFirebase();if(w.location.search.indexOf('emailVerified=1')!==-1){setTimeout(function(){open();},250);}});
 })(window,document);
